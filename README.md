@@ -3,6 +3,8 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Docs](https://img.shields.io/badge/docs-apidly.com-informational)](https://apidly.com/docs)
 
+![apidly-integrations](./docs/social-preview.png)
+
 Integrations that connect AI frameworks to [Apidly](https://apidly.com), the AI developer platform from APIDLY LTD.
 
 | Package | Framework | What it adds |
