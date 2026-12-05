@@ -10,6 +10,9 @@
     "url": "git+https://github.com/apidly-ltd/apidly-integrations.git",
     "directory": "ai-sdk-provider"
   },
+  "bugs": {
+    "url": "https://github.com/apidly-ltd/apidly-integrations/issues"
+  },
   "keywords": [
     "ai",
     "ai-sdk",

@@ -18,14 +18,23 @@ dependencies = [
 ]
 keywords = ["langchain", "apidly", "llm", "gpu", "serverless", "inference"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
 [project.urls]
 Homepage = "https://apidly.com"
 Documentation = "https://apidly.com/docs"
-Source = "https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly"
+Repository = "https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly"
+Issues = "https://github.com/apidly-ltd/apidly-integrations/issues"
 
 [dependency-groups]
 test = [
