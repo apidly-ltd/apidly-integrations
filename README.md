@@ -17,8 +17,9 @@ Both packages talk to the same API: models through `https://apidly.com/api/v1/en
 ## Quick start
 
 ```bash
-pip install -U langchain-apidly        # LangChain (Python)
-npm i @apidly/ai-sdk-provider ai zod   # Vercel AI SDK
+# LangChain (Python), until the PyPI release:
+pip install "git+https://github.com/apidly-ltd/apidly-integrations#subdirectory=langchain-apidly"
+# Vercel AI SDK: build from ai-sdk-provider/ until the npm release (see its README)
 ```
 
 Each package README has a runnable example. Docs: [apidly.com/docs](https://apidly.com/docs). Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md). Security: report to hello@apidly.com (see the [security policy](https://github.com/apidly-ltd/apidly-integrations/security/policy)).
