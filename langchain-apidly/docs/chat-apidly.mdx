@@ -1,0 +1,165 @@
+---
+title: "Apidly integration"
+description: "Integrate with the Apidly chat model using LangChain Python."
+integration:
+  name: ChatApidly
+  pypi: langchain-apidly
+  stream: true
+  tool_calling: true
+  structured_output: true
+---
+
+This guide provides a quick overview for getting started with the Apidly [chat model](/oss/langchain/models). [Apidly](https://apidly.com) is an AI developer platform: you serve an open model on a serverless GPU endpoint (for example from the vLLM template), billed per second, and call it through the endpoint's OpenAI-compatible URL. `ChatApidly` points LangChain at that URL. For all parameters, see the [package README](https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly).
+
+## Overview
+
+### Details
+
+| Class | Package | Serializable | [JS support](/oss/javascript/integrations/chat/openai) | Downloads | Version |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| ChatApidly | [langchain-apidly](https://pypi.org/project/langchain-apidly/) | ❌ | ❌ | ![PyPI - Downloads](https://img.shields.io/pypi/dm/langchain-apidly?style=flat-square&label=%20) | ![PyPI - Version](https://img.shields.io/pypi/v/langchain-apidly?style=flat-square&label=%20) |
+
+### Features
+
+Tool calling and structured output depend on the model you serve and its chat template (with vLLM, start it with `--enable-auto-tool-choice` and a tool parser).
+
+| [Tool calling](/oss/langchain/tools) | [Structured output](/oss/langchain/structured-output/) | [Image input](/oss/langchain/messages#multimodal) | [Audio input](/oss/langchain/messages#multimodal) | [Video input](/oss/langchain/messages#multimodal) | [Token-level streaming](/oss/langchain/streaming/) | Native async | [Token usage](/oss/langchain/models#token-usage) | [Logprobs](/oss/langchain/models#log-probabilities) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+
+Image input works with vision models (for example a Qwen3-VL endpoint).
+
+---
+
+## Setup
+
+To access Apidly models, you'll need to create an Apidly account, get an API key, start an endpoint from an OpenAI-compatible template (such as vLLM), and install the `langchain-apidly` integration package.
+
+### Credentials
+
+Create an API key in the Apidly console under **API keys**, and copy your endpoint id from the endpoint's page.
+
+```python Set API key icon="key"
+import getpass
+import os
+
+if "APIDLY_API_KEY" not in os.environ:
+    os.environ["APIDLY_API_KEY"] = getpass.getpass("Enter your Apidly API key: ")
+if "APIDLY_ENDPOINT_ID" not in os.environ:
+    os.environ["APIDLY_ENDPOINT_ID"] = input("Enter your Apidly endpoint id: ")
+```
+
+To enable automated <Tooltip tip="Log each step of a model's execution to debug and improve it">tracing</Tooltip> of your model calls, set your [LangSmith](/langsmith/observability) API key:
+
+```python Enable tracing icon="flask"
+os.environ["LANGSMITH_API_KEY"] = getpass.getpass("Enter your LangSmith API key: ")
+os.environ["LANGSMITH_TRACING"] = "true"
+```
+
+### Installation
+
+The LangChain Apidly integration lives in the `langchain-apidly` package:
+
+<CodeGroup>
+    ```python pip
+    pip install -U langchain-apidly
+    ```
+    ```python uv
+    uv add langchain-apidly
+    ```
+</CodeGroup>
+
+---
+
+## Instantiation
+
+Now we can instantiate our model object and generate responses. `model` is the name your endpoint serves (as listed by its `/v1/models`):
+
+```python Initialize chat model icon="robot"
+from langchain_apidly import ChatApidly
+
+model = ChatApidly(
+    model="Qwen/Qwen3-8B",
+    # endpoint_id="ep_...",  # defaults to APIDLY_ENDPOINT_ID
+    temperature=0,
+    max_tokens=1024,
+    timeout=None,
+    max_retries=2,
+)
+```
+
+---
+
+## Invocation
+
+<CodeGroup>
+    ```python Dictionary format icon="book"
+    messages = [
+        {"role": "system", "content": "You are a poetry expert"},
+        {"role": "user", "content": "Write a haiku about spring"},
+    ]
+    response = model.invoke(messages)
+    print(response)
+    ```
+    ```python Message objects icon="message"
+    from langchain.messages import SystemMessage, HumanMessage
+
+    messages = [
+        SystemMessage("You are a poetry expert"),
+        HumanMessage("Write a haiku about spring"),
+    ]
+    response = model.invoke(messages)
+    ```
+</CodeGroup>
+
+```python Text content icon="cursor-text"
+print(response.text)
+```
+
+```python Content Blocks icon="layout-grid"
+print(response.content_blocks)
+```
+
+<Tip>
+    Full guides are available on [chat model invocation types](/oss/langchain/models#invocation), [message types](/oss/langchain/messages#message-types), and [content blocks](/oss/langchain/messages#standard-content-blocks).
+</Tip>
+
+## <Icon icon="wifi" size={16}/> Streaming usage metadata
+
+`ChatApidly` asks for token usage on streams by default (`stream_usage=True`):
+
+```python Stream icon="wifi"
+for chunk in model.stream("Explain per-second billing in one sentence"):
+    print(chunk.text, end="")
+```
+
+## <Icon icon="tool" size={16}/> Tool calling
+
+```python Tool calling icon="tool"
+from pydantic import BaseModel, Field
+
+
+class GetWeather(BaseModel):
+    """Get the current weather in a given location"""
+
+    location: str = Field(description="The city and state, e.g. San Francisco, CA")
+
+
+model_with_tools = model.bind_tools([GetWeather])
+ai_msg = model_with_tools.invoke("What is the weather like in Boston?")
+print(ai_msg.tool_calls)
+```
+
+## <Icon icon="timeline" size={16}/> Custom base URL or proxy behavior
+
+`api_url=` (or `APIDLY_API_URL`) changes the Apidly origin; `base_url=` overrides the whole OpenAI-compatible URL. The Apidly key is always sent as the bearer token; `OPENAI_API_KEY` is never read.
+
+---
+
+## Related
+
+To let an agent manage Apidly GPU servers within spend caps, see the [Apidly toolkit](/oss/integrations/tools/apidly).
+
+## API reference
+
+For detailed documentation of all `ChatApidly` features and configurations, see the [package README](https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly).

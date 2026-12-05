@@ -1,0 +1,139 @@
+---
+title: Apidly
+description: Learn how to use the Apidly provider for the AI SDK.
+---
+
+# Apidly
+
+[Apidly](https://apidly.com) is an AI developer platform: serve open models on serverless GPU endpoints and run GPU servers, billed per second with no subscription. The Apidly provider for the AI SDK connects to the OpenAI-compatible URL of your Apidly endpoints, and ships tools that let a model manage Apidly GPU servers within spend caps.
+
+The Apidly provider for the AI SDK supports:
+
+- **Text generation**: streaming, token usage, and tool calling and structured output when the served model supports them
+- **Embeddings**: embedding models served on an Apidly endpoint
+- **GPU server tools**: find plans and templates, list servers, check the budget, and (opt-in, with tool approval) start servers with a required spend cap and runtime limit, stop them or delete them
+
+Learn more in the [Apidly documentation](https://apidly.com/docs).
+
+## Setup
+
+The Apidly provider is available in the `@apidly/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@apidly/ai-sdk-provider" />
+
+Create an API key in the Apidly console under **API keys**, start an endpoint from an OpenAI-compatible template (such as vLLM), and set:
+
+```bash
+APIDLY_API_KEY=your-api-key
+APIDLY_ENDPOINT_ID=your-endpoint-id
+```
+
+## Provider Instance
+
+You can import the default provider instance `apidly` from `@apidly/ai-sdk-provider`:
+
+```ts
+import { apidly } from '@apidly/ai-sdk-provider';
+```
+
+If you need a customized setup, you can use `createApidly` and create a provider instance with your settings:
+
+```ts
+import { createApidly } from '@apidly/ai-sdk-provider';
+
+const apidly = createApidly({
+  apiKey: process.env.APIDLY_API_KEY ?? '',
+  endpointId: 'ep_...',
+});
+```
+
+You can use the following optional settings to customize the Apidly provider instance:
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `APIDLY_API_KEY` environment variable.
+
+- **endpointId** _string_
+
+  The default endpoint for models created without one.
+  It defaults to the `APIDLY_ENDPOINT_ID` environment variable.
+
+- **apiUrl** _string_
+
+  Origin of the Apidly API. It defaults to the `APIDLY_API_URL` environment variable or `https://apidly.com`.
+
+- **baseURL** _string_
+
+  Use a different OpenAI-compatible URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://apidly.com/api/v1/endpoints/<endpointId>/openai/v1`.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  You can use it as a middleware to intercept requests,
+  or to provide a custom fetch implementation for e.g. testing.
+
+## Language Models
+
+You can create language models using a provider instance.
+The first argument is the model ID your endpoint serves; the optional second argument picks another endpoint:
+
+```ts
+const model = apidly('Qwen/Qwen3-8B');
+const coder = apidly.chatModel('Qwen/Qwen3-Coder-30B-A3B-Instruct', { endpointId: 'ep_coder' });
+```
+
+### Example
+
+```ts
+import { apidly } from '@apidly/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: apidly('Qwen/Qwen3-8B'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+Apidly language models can also be used in the `streamText` function
+(see [AI SDK Core](/docs/ai-sdk-core)).
+
+## Embedding Models
+
+You can create models that call an embedding endpoint using the `.embeddingModel()` factory method:
+
+```ts
+import { apidly } from '@apidly/ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: apidly.embeddingModel('BAAI/bge-m3', { endpointId: 'ep_embed' }),
+  value: 'sunny day at the beach',
+});
+```
+
+## GPU Server Tools
+
+`apidlyTools()` returns tools for managing Apidly GPU servers. They are read-only by default; `allowCreate` adds `createServer`, whose `spendCapUsd` and `maxRuntimeHours` arguments are required, limited by `maxSpendCapUsd` and `maxRuntimeHours`, and sent to Apidly as automation rules so the server stops on its own. `createServer` and `deleteServer` use [tool approval](/docs/ai-sdk-core/tools-and-tool-calling) unless `requireApproval: false`.
+
+```ts
+import { apidly, apidlyTools } from '@apidly/ai-sdk-provider';
+import { generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: apidly('Qwen/Qwen3-8B'),
+  tools: apidlyTools({ allowCreate: true, maxSpendCapUsd: 10, maxRuntimeHours: 4 }),
+  stopWhen: stepCountIs(5),
+  prompt: 'Which of my GPU servers are running, and what is my budget status?',
+});
+```
+
+## Additional Resources
+
+- [Apidly provider repository](https://github.com/apidly-ltd/apidly-integrations/tree/main/ai-sdk-provider)
+- [Apidly documentation](https://apidly.com/docs)

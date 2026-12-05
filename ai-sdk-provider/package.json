@@ -1,0 +1,63 @@
+{
+  "name": "@apidly/ai-sdk-provider",
+  "version": "0.1.0",
+  "description": "Apidly provider for the Vercel AI SDK: models served on Apidly endpoints, plus GPU server tools with spend caps.",
+  "license": "Apache-2.0",
+  "author": "APIDLY LTD <hello@apidly.com> (https://apidly.com)",
+  "homepage": "https://apidly.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/apidly-ltd/apidly-integrations.git",
+    "directory": "ai-sdk-provider"
+  },
+  "keywords": [
+    "ai",
+    "ai-sdk",
+    "vercel-ai",
+    "apidly",
+    "llm",
+    "gpu",
+    "serverless",
+    "provider"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.0",
+    "@ai-sdk/provider": "^4.0.0",
+    "@ai-sdk/provider-utils": "^5.0.0"
+  },
+  "peerDependencies": {
+    "zod": "^3.25.76 || ^4.1.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "ai": "^7.0.187",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

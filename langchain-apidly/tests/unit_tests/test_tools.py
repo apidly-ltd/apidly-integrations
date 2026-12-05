@@ -1,0 +1,212 @@
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from langchain_apidly import (
+    ApidlyBudgetStatusTool,
+    ApidlyCreateServerTool,
+    ApidlyDeleteServerTool,
+    ApidlyListPlansTool,
+    ApidlyListServersTool,
+    ApidlyStopServerTool,
+    ApidlyToolkit,
+)
+from langchain_apidly._api import ApidlyAPI
+
+
+class Recorder:
+    def __init__(self, status: int = 200, payload: Any = None) -> None:
+        self.status = status
+        self.payload = payload if payload is not None else {}
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return httpx.Response(self.status, json=self.payload)
+
+    def api(self) -> ApidlyAPI:
+        return ApidlyAPI(api_key="test-key", transport=httpx.MockTransport(self))
+
+    @property
+    def last(self) -> httpx.Request:
+        return self.requests[-1]
+
+
+def test_api_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APIDLY_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="APIDLY_API_KEY"):
+        ApidlyAPI()
+
+
+def test_list_plans_maps_filters_and_trims_output() -> None:
+    rec = Recorder(
+        payload={
+            "plans": [
+                {
+                    "id": "pl_1",
+                    "name": "1x RTX 4090",
+                    "gpuModel": "RTX 4090",
+                    "gpuCount": 1,
+                    "vramGb": 24,
+                    "hourlyPriceUsd": "0.40",
+                    "availability": "high",
+                    "hourlyPriceMicros": "400000",
+                    "variants": [[1, 2]],
+                }
+            ],
+            "nextCursor": None,
+        }
+    )
+    out = ApidlyListPlansTool(api=rec.api()).invoke({"gpu": "RTX 4090", "min_vram_gb": 24, "limit": 3})
+    req = rec.last
+    assert req.method == "GET"
+    assert req.url.path == "/api/v1/plans"
+    assert dict(req.url.params) == {"gpu": "RTX 4090", "minVramGb": "24.0", "limit": "3"}
+    assert req.headers["authorization"] == "Bearer test-key"
+    assert "idempotency-key" not in req.headers
+    data = json.loads(out)
+    assert data == {
+        "plans": [
+            {
+                "id": "pl_1",
+                "name": "1x RTX 4090",
+                "gpuModel": "RTX 4090",
+                "gpuCount": 1,
+                "vramGb": 24,
+                "hourlyPriceUsd": "0.40",
+                "availability": "high",
+            }
+        ]
+    }
+
+
+def test_list_servers_and_budget() -> None:
+    rec = Recorder(
+        payload={
+            "servers": [
+                {
+                    "id": "srv_1",
+                    "label": "a",
+                    "status": "running",
+                    "planId": "pl_1",
+                    "tags": [],
+                    "createdAt": "2026-12-01T00:00:00Z",
+                    "env": {"X": "secret"},
+                }
+            ]
+        }
+    )
+    out = json.loads(ApidlyListServersTool(api=rec.api()).invoke({}))
+    assert out["servers"][0] == {
+        "id": "srv_1",
+        "label": "a",
+        "status": "running",
+        "planId": "pl_1",
+        "createdAt": "2026-12-01T00:00:00Z",
+    }
+    rec2 = Recorder(payload={"status": {"level": "ok", "percent": 12, "hardStop": True, "month": "2026-12"}})
+    out2 = json.loads(ApidlyBudgetStatusTool(api=rec2.api()).invoke({}))
+    assert rec2.last.url.path == "/api/v1/budget/status"
+    assert out2["status"]["level"] == "ok"
+
+
+def test_create_server_always_sends_spend_cap_and_idempotency_key() -> None:
+    rec = Recorder(
+        payload={
+            "server": None,
+            "deployment": {"id": "dep_1", "status": "pending_review"},
+            "automation": {"saved": True},
+        }
+    )
+    tool = ApidlyCreateServerTool(api=rec.api())
+    out = json.loads(
+        tool.invoke(
+            {
+                "plan_id": "pl_1",
+                "template_id": "tpl_vllm",
+                "label": "agent-run",
+                "spend_cap_usd": 5,
+                "max_runtime_hours": 2,
+            }
+        )
+    )
+    req = rec.last
+    body: dict[str, Any] = json.loads(req.content)
+    assert req.method == "POST" and req.url.path == "/api/v1/servers"
+    assert body["automation"] == {"spendCapCents": 500, "maxRuntimeHours": 2.0}
+    assert body["planId"] == "pl_1" and body["templateId"] == "tpl_vllm" and body["diskGb"] == 50
+    assert len(req.headers["idempotency-key"]) == 36
+    assert out == {
+        "server": None,
+        "deployment": {"id": "dep_1", "status": "pending_review"},
+        "automation": {"saved": True},
+    }
+
+
+@pytest.mark.parametrize(
+    "args", [{"spend_cap_usd": 100, "max_runtime_hours": 1}, {"spend_cap_usd": 1, "max_runtime_hours": 48}]
+)
+def test_create_server_refuses_values_above_ceilings(args: dict[str, Any]) -> None:
+    rec = Recorder()
+    tool = ApidlyCreateServerTool(api=rec.api(), max_spend_cap_usd=10, max_runtime_hours_limit=4)
+    out = tool.invoke({"plan_id": "pl_1", "template_id": "t", "label": "x", **args})
+    assert "above the allowed" in out
+    assert rec.requests == []
+
+
+def test_create_server_schema_requires_caps() -> None:
+    tool = ApidlyCreateServerTool(api=Recorder().api())
+    schema = tool.tool_call_schema.model_json_schema()
+    assert {"spend_cap_usd", "max_runtime_hours"} <= set(schema["required"])
+
+
+def test_stop_and_delete_paths_and_id_validation() -> None:
+    rec = Recorder(payload={"ok": True})
+    ApidlyStopServerTool(api=rec.api()).invoke({"server_id": "srv_1"})
+    assert (rec.last.method, rec.last.url.path) == ("POST", "/api/v1/servers/srv_1/stop")
+    ApidlyDeleteServerTool(api=rec.api()).invoke({"server_id": "srv_1"})
+    assert (rec.last.method, rec.last.url.path) == ("DELETE", "/api/v1/servers/srv_1")
+    out = ApidlyDeleteServerTool(api=rec.api()).invoke({"server_id": "../budget"})
+    assert "Invalid server id" in out
+    assert len(rec.requests) == 2
+
+
+def test_api_errors_are_returned_to_the_model() -> None:
+    rec = Recorder(status=402, payload={"error": {"code": "insufficient_balance", "message": "Top up first."}})
+    out = ApidlyCreateServerTool(api=rec.api()).invoke(
+        {"plan_id": "pl_1", "template_id": "t", "label": "x", "spend_cap_usd": 1, "max_runtime_hours": 1}
+    )
+    assert "402" in out and "insufficient_balance" in out and "Top up first." in out
+
+
+async def test_async_tool() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"servers": []})
+
+    api = ApidlyAPI(api_key="k", async_transport=httpx.MockTransport(handler))
+    out = await ApidlyListServersTool(api=api).ainvoke({})
+    assert json.loads(out) == {"servers": []}
+
+
+def test_toolkit_is_read_only_by_default() -> None:
+    names = [t.name for t in ApidlyToolkit(api=Recorder().api()).get_tools()]
+    assert names == [
+        "apidly_list_plans",
+        "apidly_list_templates",
+        "apidly_list_servers",
+        "apidly_budget_status",
+        "apidly_stop_server",
+    ]
+    assert "apidly_create_server" not in names and "apidly_delete_server" not in names
+
+
+def test_toolkit_opt_in_and_caps_propagate() -> None:
+    tools = ApidlyToolkit(
+        api=Recorder().api(), allow_create=True, allow_delete=True, max_spend_cap_usd=3, max_runtime_hours=1
+    ).get_tools()
+    create = next(t for t in tools if t.name == "apidly_create_server")
+    assert isinstance(create, ApidlyCreateServerTool)
+    assert create.max_spend_cap_usd == 3 and create.max_runtime_hours_limit == 1
+    assert any(t.name == "apidly_delete_server" for t in tools)

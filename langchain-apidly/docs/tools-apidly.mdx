@@ -1,0 +1,123 @@
+---
+title: "Apidly integration"
+description: "Integrate with the Apidly tool using LangChain Python."
+---
+
+This guide provides a quick overview for getting started with the Apidly [tools](/oss/langchain/tools). [Apidly](https://apidly.com) is an AI developer platform with GPU servers and serverless inference billed per second. `ApidlyToolkit` lets an agent find GPU plans and templates, list servers, check the monthly budget and, only when you allow it, start servers with a required spend cap and runtime limit, stop them or delete them. For all parameters, see the [package README](https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly).
+
+## Overview
+
+### Details
+
+| Class | Package | Serializable | [JS support](/oss/javascript/integrations/tools/) | Downloads | Version |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| ApidlyToolkit | [langchain-apidly](https://pypi.org/project/langchain-apidly/) | ❌ | ❌ | ![PyPI - Downloads](https://img.shields.io/pypi/dm/langchain-apidly?style=flat-square&label=%20) | ![PyPI - Version](https://img.shields.io/pypi/v/langchain-apidly?style=flat-square&label=%20) |
+
+### Features
+
+- Read-only by default: `apidly_list_plans`, `apidly_list_templates`, `apidly_list_servers`, `apidly_budget_status`, `apidly_stop_server`.
+- `allow_create=True` adds `apidly_create_server`. `spend_cap_usd` and `max_runtime_hours` are required arguments, sent as automation rules, so every server stops on its own. Values above `max_spend_cap_usd` / `max_runtime_hours` are refused before any request.
+- `allow_delete=True` adds `apidly_delete_server`.
+- API errors (for example `insufficient_balance`) come back to the model as the tool result.
+- Sync and async.
+
+---
+
+## Setup
+
+To access the Apidly tools, you'll need to create an Apidly account, get an API key, and install the `langchain-apidly` integration package.
+
+### Credentials
+
+Create an API key in the Apidly console under **API keys**. Use the narrowest scope that works: `read` for the read-only tools, `servers` to start and stop.
+
+```python Set API key icon="key"
+import getpass
+import os
+
+if "APIDLY_API_KEY" not in os.environ:
+    os.environ["APIDLY_API_KEY"] = getpass.getpass("Enter your Apidly API key: ")
+```
+
+It's also helpful (but not needed) to set up LangSmith for best-in-class observability/<Tooltip tip="Log each step of a model's execution to debug and improve it">tracing</Tooltip> of your tool calls. To enable automated tracing, set your [LangSmith](/langsmith/observability) API key:
+
+```python Enable tracing icon="flask"
+os.environ["LANGSMITH_API_KEY"] = getpass.getpass("Enter your LangSmith API key: ")
+os.environ["LANGSMITH_TRACING"] = "true"
+```
+
+### Installation
+
+The Apidly tools live in the `langchain-apidly` package:
+
+<CodeGroup>
+    ```python pip
+    pip install -U langchain-apidly
+    ```
+    ```python uv
+    uv add langchain-apidly
+    ```
+</CodeGroup>
+
+---
+
+## Instantiation
+
+```python Initialize toolkit icon="robot"
+from langchain_apidly import ApidlyListPlansTool, ApidlyToolkit
+
+toolkit = ApidlyToolkit(
+    allow_create=True,       # off by default
+    max_spend_cap_usd=10,    # highest cap an agent may set per server
+    max_runtime_hours=4,     # longest runtime an agent may set per server
+)
+tools = toolkit.get_tools()
+
+tool = ApidlyListPlansTool()
+```
+
+---
+
+## Invocation
+
+### Directly
+
+`apidly_list_plans` takes optional `gpu`, `min_vram_gb`, `max_price_usd`, `region` (`na`, `eu`, `ap`, `other`), `sort` (`recommended`, `price`, `perf`, `perf_per_dollar`, `vram`) and `limit`:
+
+```python Call tool icon="rocket"
+tool.invoke({"min_vram_gb": 24, "sort": "price", "limit": 5})
+```
+
+### As a ToolCall
+
+```python ToolCall icon="briefcase"
+model_generated_tool_call = {
+    "args": {"min_vram_gb": 24, "sort": "price", "limit": 5},
+    "id": "1",
+    "name": tool.name,
+    "type": "tool_call",
+}
+tool.invoke(model_generated_tool_call)
+```
+
+### Within an agent
+
+```python Agent with tool icon="robot"
+# pip install -qU "langchain[anthropic]" to call the model
+from langchain.agents import create_agent
+
+agent = create_agent(
+    model="claude-sonnet-4-6",
+    tools=tools,
+)
+
+agent.invoke(
+    {"messages": [{"role": "user", "content": "Find the cheapest plan with 24 GB VRAM and start a pytorch server for one hour with a 3 USD cap."}]}
+)
+```
+
+---
+
+## API reference
+
+For detailed documentation of all Apidly tools and configurations, see the [package README](https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly).
