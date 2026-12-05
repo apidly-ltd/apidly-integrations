@@ -1,5 +1,8 @@
 # Apidly integrations
 
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+[![Docs](https://img.shields.io/badge/docs-apidly.com-informational)](https://apidly.com/docs)
+
 Integrations that connect AI frameworks to [Apidly](https://apidly.com), the AI developer platform from APIDLY LTD.
 
 | Package | Framework | What it adds |
@@ -10,5 +13,14 @@ Integrations that connect AI frameworks to [Apidly](https://apidly.com), the AI 
 [`listings/`](./listings) holds docs drafts for Haystack, LiteLLM, LlamaIndex and CrewAI, which work with Apidly endpoints through their OpenAI-compatible clients.
 
 Both packages talk to the same API: models through `https://apidly.com/api/v1/endpoints/<endpoint_id>/openai/v1`, servers through `https://apidly.com/api/v1`, authenticated with an Apidly API key (`APIDLY_API_KEY`).
+
+## Quick start
+
+```bash
+pip install -U langchain-apidly        # LangChain (Python)
+npm i @apidly/ai-sdk-provider ai zod   # Vercel AI SDK
+```
+
+Each package README has a runnable example. Docs: [apidly.com/docs](https://apidly.com/docs). Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md). Security: report to hello@apidly.com (see the [security policy](https://github.com/apidly-ltd/apidly-integrations/security/policy)).
 
 Apache-2.0. Copyright 2026 APIDLY LTD.
