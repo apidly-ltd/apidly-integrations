@@ -22,7 +22,7 @@ Each package README lists the exact commands. Use only calls that exist in the p
 ## Releases
 
 Publishing is automated by `.github/workflows/release.yml` and uses trusted publishing (OIDC, no stored token). Bump the version
-in the package, merge to `main`, then publish a GitHub release whose tag is `langchain-apidly-vX.Y.Z` (PyPI) or
+in the package, merge to `main`, then publish a GitHub release whose tag is `langchain-apidly-vX.Y.Z` or `llama-index-llms-apidly-vX.Y.Z` (PyPI) or
 `ai-sdk-provider-vX.Y.Z` (npm, with provenance). The workflow stops if the tag and the package version differ.
 
 By contributing you agree your work is licensed under Apache-2.0 (see [LICENSE](./LICENSE)).
