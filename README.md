@@ -31,3 +31,8 @@ pip install "git+https://github.com/apidly-ltd/apidly-integrations#subdirectory=
 Each package README has a runnable example. Docs: [apidly.com/docs](https://apidly.com/docs). Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md). Security: report to hello@apidly.com (see the [security policy](https://github.com/apidly-ltd/apidly-integrations/security/policy)).
 
 Apache-2.0. Copyright 2026 APIDLY LTD.
+
+<!-- apidly-family -->
+---
+
+Part of [Apidly](https://apidly.com) by APIDLY LTD. Docs: [apidly.com/docs](https://apidly.com/docs). More open source: [CLI](https://github.com/apidly-ltd/apidly-cli) · [examples](https://github.com/apidly-ltd/apidly-examples) · [GPU benchmarks](https://github.com/apidly-ltd/apidly-gpu-benchmarks) · [JavaScript SDK](https://github.com/apidly-ltd/apidly-js) · [MCP server](https://github.com/apidly-ltd/apidly-mcp) · [Python SDK](https://github.com/apidly-ltd/apidly-python) · [voice agent](https://github.com/apidly-ltd/apidly-voice-agent) · [GPU budget desk](https://github.com/apidly-ltd/gpu-budget-desk) · [n8n node](https://github.com/apidly-ltd/n8n-nodes-apidly) · [GitHub Action](https://github.com/apidly-ltd/setup-apidly) · [Terraform provider](https://github.com/apidly-ltd/terraform-provider-apidly).
