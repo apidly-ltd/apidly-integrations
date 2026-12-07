@@ -72,7 +72,7 @@ npm run typecheck
 npm run build
 ```
 
-The page for the AI SDK community providers docs is in [`docs/`](./docs).
+The page for the AI SDK community providers docs is in [`docs/`](https://github.com/apidly-ltd/apidly-integrations/tree/main/ai-sdk-provider/docs).
 
 ## License
 

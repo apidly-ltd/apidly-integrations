@@ -66,7 +66,7 @@ pytest tests/unit_tests --disable-socket --allow-unix-socket    # offline
 APIDLY_API_KEY=... APIDLY_ENDPOINT_ID=... APIDLY_TEST_MODEL=... pytest tests/integration_tests
 ```
 
-The unit tests include LangChain's standard tests (`langchain-tests`). The docs pages for docs.langchain.com are in [`docs/`](./docs).
+The unit tests include LangChain's standard tests (`langchain-tests`). The docs pages for docs.langchain.com are in [`docs/`](https://github.com/apidly-ltd/apidly-integrations/tree/main/langchain-apidly/docs).
 
 ## License
 
