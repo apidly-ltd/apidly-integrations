@@ -10,7 +10,7 @@ Integrations that connect AI frameworks to [Apidly](https://apidly.com), the AI 
 | Package | Framework | What it adds |
 | --- | --- | --- |
 | [`langchain-apidly`](./langchain-apidly) (PyPI, not published yet) | LangChain (Python) | `ChatApidly` for models served on Apidly endpoints; `ApidlyToolkit` for GPU servers with spend caps, plus a read-only spend-status tool and limit errors that are never retried |
-| [`llama-index-llms-apidly`](./llama-index-llms-apidly) (PyPI, not published yet) | LlamaIndex | `Apidly` LLM and `ApidlyEmbedding` for models served on Apidly endpoints |
+| [`llama-index-llms-apidly`](./llama-index-llms-apidly) (PyPI, not published yet) | LlamaIndex | `Apidly` LLM and `ApidlyEmbedding` for models served on Apidly endpoints; read-only `spend_status_tool()` for agents |
 | [`crewai-apidly`](./crewai-apidly) (guide + example) | CrewAI | Run a crew on an Apidly endpoint through CrewAI's `LLM` class; no package needed |
 | [`@apidly/ai-sdk-provider`](./ai-sdk-provider) (npm, not published yet) | Vercel AI SDK | `apidly` provider (chat, embeddings); `apidlyTools()` for GPU servers with spend caps and tool approval, plus `spendStatus` and limit errors that are never retried |
 
