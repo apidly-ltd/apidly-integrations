@@ -15,7 +15,7 @@ This guide provides a quick overview for getting started with the Apidly [tools]
 
 ### Features
 
-- Read-only by default: `apidly_list_plans`, `apidly_list_templates`, `apidly_list_servers`, `apidly_budget_status`, `apidly_stop_server`.
+- Read-only by default: `apidly_list_plans`, `apidly_list_templates`, `apidly_list_servers`, `apidly_budget_status`, `apidly_spend_status`, `apidly_stop_server`.
 - `allow_create=True` adds `apidly_create_server`. `spend_cap_usd` and `max_runtime_hours` are required arguments, sent as automation rules, so every server stops on its own. Values above `max_spend_cap_usd` / `max_runtime_hours` are refused before any request.
 - `allow_delete=True` adds `apidly_delete_server`.
 - API errors (for example `insufficient_balance`) come back to the model as the tool result.

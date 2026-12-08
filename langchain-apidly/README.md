@@ -52,11 +52,12 @@ agent.invoke({"messages": [{"role": "user", "content": "Find the cheapest 24 GB 
 | `apidly_list_templates` | Templates a server can start from | on |
 | `apidly_list_servers` | Your servers and their status | on |
 | `apidly_budget_status` | This month's spend against the budget | on |
+| `apidly_spend_status` | Read-only: this key's scope, monthly limit and use, the member's limit, the organization budget and the balance. A limit it cannot read is `known: false`, never unlimited | on |
 | `apidly_stop_server` | Stop a server (disk kept) | on (`allow_stop=False` to remove) |
 | `apidly_create_server` | Start a server; `spend_cap_usd` and `max_runtime_hours` are required and sent as automation rules | off (`allow_create=True`) |
 | `apidly_delete_server` | Delete a server and its disk | off (`allow_delete=True`) |
 
-Every server the create tool starts carries `spendCapCents` and `maxRuntimeHours` rules, so it stops on its own. API errors (for example `insufficient_balance`) are returned to the model as the tool result. Use an API key with the narrowest scope that works (`read` for the read-only tools, `servers` to start and stop).
+Every server the create tool starts carries `spendCapCents` and `maxRuntimeHours` rules, so it stops on its own. API errors are returned to the model as the tool result. Limit and balance refusals (`key_limit_reached`, `member_limit_reached`, `budget_reached`, `hard_limit_reached`, `insufficient_balance`, `owner_debt_elsewhere`) say which limit was reached, tell the agent to stop and ask a person, link [the docs](https://apidly.com/docs/agent-errors-and-retries#stop-and-ask-a-person) and are never retried (`ApidlyAPIError.is_limit`, `.limit_kind`, `is_limit_error(exc)`). Use an API key with the narrowest scope that works (`read` for the read-only tools, `servers` to start and stop).
 
 ## Development
 

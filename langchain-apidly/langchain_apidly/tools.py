@@ -160,6 +160,130 @@ class ApidlyBudgetStatusTool(_ApidlyTool):
         return "GET", "/budget/status", None, None, False
 
 
+def _usd(micros: Any) -> float:
+    return int(micros) / 1_000_000
+
+
+def _room(limit: Any, used: Any) -> dict[str, Any]:
+    """Limit, used and left in USD. No limit set (None) is ``limitUsd: None``; it is never guessed."""
+    u = int(used or 0)
+    if limit is None:
+        return {"known": True, "limitUsd": None, "usedUsd": _usd(u), "leftUsd": None}
+    lim = int(limit)
+    return {
+        "known": True,
+        "limitUsd": _usd(lim),
+        "usedUsd": _usd(u),
+        "leftUsd": _usd(max(lim - u, 0)),
+        "reached": u >= lim,
+    }
+
+
+def _why_unknown(exc: ApidlyAPIError) -> str:
+    if exc.status == 403:
+        return "this key may not read it"
+    if exc.code == "feature_unavailable":
+        return "switched off on the platform"
+    raise exc
+
+
+def _spend_status(me: Any, budget: Any) -> dict[str, Any]:
+    """Build the answer from ``GET /me`` and the budget read (a dict, or the ``ApidlyAPIError`` it raised)."""
+    me = me or {}
+    key = me.get("key") or {}
+    if key.get("kind") == "server":
+        return {
+            "key": {"kind": "server", "prefix": key.get("prefix"), "server": me.get("server")},
+            "note": "A per-server token reads only its own server: it launches nothing, so no spending limit applies.",
+        }
+    key_limit: dict[str, Any] = {
+        "known": False,
+        "reason": "the API did not report this key's limit (spending limits may be off); the console shows it "
+        "under API keys",
+    }
+    member_limit: dict[str, Any] = {
+        "known": False,
+        "reason": "the API did not report the member's limit (spending limits may be off)",
+    }
+    if "monthlyLimitMicros" in key:
+        key_limit = _room(key["monthlyLimitMicros"], key.get("monthToDateMicros"))
+        member = me.get("member")
+        if member:
+            member_limit = _room(member.get("monthlyLimitMicros"), member.get("monthToDateMicros"))
+    if isinstance(budget, ApidlyAPIError):
+        budget_out: dict[str, Any] = {"known": False, "reason": _why_unknown(budget)}
+    else:
+        s = (budget or {}).get("status") or {}
+        budget_out = {
+            **_room(s.get("budgetMicros"), s.get("spentMicros")),
+            "month": s.get("month"),
+            "level": s.get("level"),
+            "percent": s.get("percent"),
+            "stopsServersAtBudget": bool(s.get("hardStop")),
+        }
+    bal = me.get("balance") or {}
+    return {
+        "key": {
+            "id": key.get("id"),
+            "name": key.get("name"),
+            "prefix": key.get("prefix"),
+            "scope": key.get("scope"),
+            "permissions": key.get("permissions") if isinstance(key.get("permissions"), list) else [],
+            "expiresAt": key.get("expiresAt"),
+            "monthlyLimit": key_limit,
+        },
+        "member": {"monthlyLimit": member_limit},
+        "organization": {
+            "balanceUsd": _usd(bal["balanceMicros"]) if "balanceMicros" in bal else None,
+            "monthToDateUsd": _usd(bal["monthToDateMicros"]) if "monthToDateMicros" in bal else None,
+            "runwayHours": bal.get("runwayHours"),
+            "monthlyBudget": budget_out,
+        },
+        "note": "Limits are checked about every minute; once a limit is reached, new launches are refused. "
+        "An agent cannot raise any of them.",
+    }
+
+
+class ApidlySpendStatusTool(_ApidlyTool):
+    """Read-only: the room left to spend (key, member, organization budget, balance)."""
+
+    name: str = "apidly_spend_status"
+    description: str = (
+        "Read the room left to spend before launching anything (read-only): this key's scope, its monthly "
+        "spending limit and what it used this month, the same for the member the key acts as, the organization's "
+        "monthly budget and spend, and the balance. Each limit comes with the amount left (None when no limit is "
+        "set). A part the key may not read is reported as unknown with the reason, never as unlimited. "
+        "An agent cannot raise any of them."
+    )
+    args_schema: type[BaseModel] = NoInput
+
+    def _run(self, *args: Any, run_manager: CallbackManagerForToolRun | None = None, **kwargs: Any) -> str:
+        try:
+            me = self.api.request("GET", "/me")
+            if ((me or {}).get("key") or {}).get("kind") == "server":
+                return _dump(_spend_status(me, None))
+            try:
+                budget: Any = self.api.request("GET", "/budget/status")
+            except ApidlyAPIError as exc:
+                budget = exc
+            return _dump(_spend_status(me, budget))
+        except ApidlyAPIError as exc:
+            raise ToolException(str(exc)) from exc
+
+    async def _arun(self, *args: Any, run_manager: AsyncCallbackManagerForToolRun | None = None, **kwargs: Any) -> str:
+        try:
+            me = await self.api.arequest("GET", "/me")
+            if ((me or {}).get("key") or {}).get("kind") == "server":
+                return _dump(_spend_status(me, None))
+            try:
+                budget: Any = await self.api.arequest("GET", "/budget/status")
+            except ApidlyAPIError as exc:
+                budget = exc
+            return _dump(_spend_status(me, budget))
+        except ApidlyAPIError as exc:
+            raise ToolException(str(exc)) from exc
+
+
 # ---- tools that change or cost something ------------------------------------------------------
 
 
@@ -301,6 +425,7 @@ class ApidlyToolkit(BaseToolkit):
             ApidlyListTemplatesTool(api=api),
             ApidlyListServersTool(api=api),
             ApidlyBudgetStatusTool(api=api),
+            ApidlySpendStatusTool(api=api),
         ]
         if self.allow_create:
             tools.append(

@@ -32,14 +32,57 @@ def resolve_api_key(api_key: str | None) -> str:
     return key
 
 
+LIMIT_DOCS_URL = "https://apidly.com/docs/agent-errors-and-retries#stop-and-ask-a-person"
+
+#: Codes of a launch refused by a limit or the balance. A person changes these outside the agent: never retry.
+LIMIT_ERROR_CODES = {
+    "key_limit_reached": "key",
+    "member_limit_reached": "member",
+    "budget_reached": "budget",
+    "hard_limit_reached": "spending",
+    "insufficient_balance": "balance",
+    "owner_debt_elsewhere": "balance",
+}
+
+_LIMIT_WHICH = {
+    "key": "This key's monthly spending limit is used up.",
+    "member": "The team member's monthly spending limit is used up.",
+    "budget": "The organization's monthly budget is used up.",
+    "spending": "A spending limit that was set would be exceeded.",
+    "balance": "The balance does not cover this.",
+}
+
+
 class ApidlyAPIError(RuntimeError):
-    """An HTTP error answer from the Apidly API."""
+    """An HTTP error answer from the Apidly API.
+
+    ``limit_kind`` is ``"key"``, ``"member"``, ``"budget"``, ``"spending"`` or ``"balance"`` when a limit or the
+    balance refused the launch (``is_limit``), else ``None``. The message then says to stop and ask a person, and links
+    the docs. Such errors are never retried.
+    """
 
     def __init__(self, status: int, code: str | None, message: str) -> None:
-        super().__init__(f"Apidly API error {status} ({code or 'unknown'}): {message}")
+        kind = LIMIT_ERROR_CODES.get(code) if code else None
+        text = f"Apidly API error {status} ({code or 'unknown'}): {message}"
+        if kind:
+            text += (
+                f" {_LIMIT_WHICH[kind]} Do not retry: a person sets this limit outside the agent. "
+                f"Stop and ask a person to raise it or add credit. Docs: {LIMIT_DOCS_URL}"
+            )
+        super().__init__(text)
         self.status = status
         self.code = code
         self.message = message
+        self.limit_kind = kind
+
+    @property
+    def is_limit(self) -> bool:
+        return self.limit_kind is not None
+
+
+def is_limit_error(err: BaseException) -> bool:
+    """True when ``err`` is an Apidly answer that refused a launch because of a limit or the balance."""
+    return isinstance(err, ApidlyAPIError) and err.is_limit
 
 
 def _raise_for(response: httpx.Response) -> Any:

@@ -57,9 +57,12 @@ const result = await generateText({
 | `listTemplates` | Templates a server can start from | on |
 | `listServers` | Your servers and their status | on |
 | `budgetStatus` | This month's spend against the budget | on |
+| `spendStatus` | Read-only: this key's scope, monthly limit and use, the member's limit, the organization budget and the balance. A limit it cannot read is `known: false`, never unlimited | on |
 | `stopServer` | Stop a server (disk kept) | on (`allowStop: false` removes it) |
 | `createServer` | Start a server; `spendCapUsd` and `maxRuntimeHours` are required, capped by `maxSpendCapUsd` / `maxRuntimeHours`, and sent as automation rules | off (`allowCreate: true`), needs approval |
 | `deleteServer` | Delete a server and its disk | off (`allowDelete: true`), needs approval |
+
+Limit and balance refusals (`key_limit_reached`, `member_limit_reached`, `budget_reached`, `hard_limit_reached`, `insufficient_balance`, `owner_debt_elsewhere`) say which limit was reached, tell the agent to stop and ask a person, link [the docs](https://apidly.com/docs/agent-errors-and-retries#stop-and-ask-a-person) and are never retried: the thrown `ApidlyApiError` has `isLimit` and `limitKind`, and `isLimitError(err)` is exported.
 
 `requireApproval: false` turns off the approval step for `createServer` and `deleteServer`. Use an API key with the narrowest scope that works (`read` for the read-only tools, `servers` to start and stop).
 

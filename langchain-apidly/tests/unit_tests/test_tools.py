@@ -5,15 +5,18 @@ import httpx
 import pytest
 
 from langchain_apidly import (
+    LIMIT_DOCS_URL,
     ApidlyBudgetStatusTool,
     ApidlyCreateServerTool,
     ApidlyDeleteServerTool,
     ApidlyListPlansTool,
     ApidlyListServersTool,
+    ApidlySpendStatusTool,
     ApidlyStopServerTool,
     ApidlyToolkit,
+    is_limit_error,
 )
-from langchain_apidly._api import ApidlyAPI
+from langchain_apidly._api import ApidlyAPI, ApidlyAPIError
 
 
 class Recorder:
@@ -197,6 +200,7 @@ def test_toolkit_is_read_only_by_default() -> None:
         "apidly_list_templates",
         "apidly_list_servers",
         "apidly_budget_status",
+        "apidly_spend_status",
         "apidly_stop_server",
     ]
     assert "apidly_create_server" not in names and "apidly_delete_server" not in names
@@ -210,3 +214,127 @@ def test_toolkit_opt_in_and_caps_propagate() -> None:
     assert isinstance(create, ApidlyCreateServerTool)
     assert create.max_spend_cap_usd == 3 and create.max_runtime_hours_limit == 1
     assert any(t.name == "apidly_delete_server" for t in tools)
+
+
+def _routed(routes: dict[str, tuple[int, Any]]) -> tuple[ApidlyAPI, list[str]]:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        calls.append(f"{request.method} {path}")
+        status, body = routes.get(path, (404, {}))
+        return httpx.Response(status, json=body)
+
+    return ApidlyAPI(
+        api_key="k", transport=httpx.MockTransport(handler), async_transport=httpx.MockTransport(handler)
+    ), calls
+
+
+def test_spend_status_reports_key_member_budget_balance() -> None:
+    api, calls = _routed(
+        {
+            "/me": (
+                200,
+                {
+                    "key": {
+                        "id": "k1",
+                        "scope": "read",
+                        "permissions": ["servers.read"],
+                        "monthlyLimitMicros": "20000000",
+                        "monthToDateMicros": "5500000",
+                    },
+                    "member": {"monthlyLimitMicros": None, "monthToDateMicros": "9000000"},
+                    "balance": {"balanceMicros": "12000000", "monthToDateMicros": "9000000", "runwayHours": 40},
+                },
+            ),
+            "/budget/status": (
+                200,
+                {
+                    "status": {
+                        "budgetMicros": "100000000",
+                        "spentMicros": "9000000",
+                        "month": "2026-12",
+                        "level": "ok",
+                        "percent": 9,
+                        "hardStop": True,
+                    }
+                },
+            ),
+        }
+    )
+    out = json.loads(ApidlySpendStatusTool(api=api).invoke({}))
+    assert calls == ["GET /me", "GET /budget/status"]
+    assert out["key"]["scope"] == "read"
+    assert out["key"]["monthlyLimit"] == {
+        "known": True,
+        "limitUsd": 20.0,
+        "usedUsd": 5.5,
+        "leftUsd": 14.5,
+        "reached": False,
+    }
+    assert out["member"]["monthlyLimit"] == {"known": True, "limitUsd": None, "usedUsd": 9.0, "leftUsd": None}
+    assert out["organization"]["monthlyBudget"]["leftUsd"] == 91.0
+    assert out["organization"]["monthlyBudget"]["stopsServersAtBudget"] is True
+    assert out["organization"]["balanceUsd"] == 12.0
+
+
+def test_spend_status_unknown_is_never_unlimited() -> None:
+    api, _ = _routed(
+        {
+            "/me": (200, {"key": {"id": "k1", "scope": "full"}, "balance": {}}),
+            "/budget/status": (403, {"error": {"code": "forbidden", "message": "no"}}),
+        }
+    )
+    out = json.loads(ApidlySpendStatusTool(api=api).invoke({}))
+    assert out["key"]["monthlyLimit"]["known"] is False and "limitUsd" not in out["key"]["monthlyLimit"]
+    assert out["member"]["monthlyLimit"]["known"] is False
+    assert out["organization"]["monthlyBudget"] == {"known": False, "reason": "this key may not read it"}
+    assert out["organization"]["balanceUsd"] is None
+
+
+def test_spend_status_reached_server_token_and_async() -> None:
+    api, _ = _routed(
+        {
+            "/me": (200, {"key": {"monthlyLimitMicros": "1000000", "monthToDateMicros": "1000000"}}),
+            "/budget/status": (200, {}),
+        }
+    )
+    out = json.loads(ApidlySpendStatusTool(api=api).invoke({}))
+    assert out["key"]["monthlyLimit"]["reached"] is True and out["key"]["monthlyLimit"]["leftUsd"] == 0.0
+    api2, calls = _routed({"/me": (200, {"key": {"kind": "server", "prefix": "sv_"}, "server": {"id": "s1"}})})
+    srv = json.loads(ApidlySpendStatusTool(api=api2).invoke({}))
+    assert srv["key"]["kind"] == "server" and calls == ["GET /me"]
+
+
+async def test_spend_status_async() -> None:
+    api, calls = _routed(
+        {"/me": (200, {"key": {"monthlyLimitMicros": None, "monthToDateMicros": "0"}}), "/budget/status": (200, {})}
+    )
+    out = json.loads(await ApidlySpendStatusTool(api=api).ainvoke({}))
+    assert out["key"]["monthlyLimit"]["limitUsd"] is None and calls == ["GET /me", "GET /budget/status"]
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "kind"),
+    [
+        ("key_limit_reached", 403, "key"),
+        ("member_limit_reached", 403, "member"),
+        ("budget_reached", 403, "budget"),
+        ("hard_limit_reached", 403, "spending"),
+        ("insufficient_balance", 402, "balance"),
+    ],
+)
+def test_limit_errors_say_stop_link_docs_and_are_not_retried(code: str, status: int, kind: str) -> None:
+    rec = Recorder(status=status, payload={"error": {"code": code, "message": "refused"}})
+    out = ApidlyCreateServerTool(api=rec.api()).invoke(
+        {"plan_id": "pl_1", "template_id": "t", "label": "x", "spend_cap_usd": 1, "max_runtime_hours": 1}
+    )
+    assert "Do not retry" in out and LIMIT_DOCS_URL in out
+    assert len(rec.requests) == 1
+    err = ApidlyAPIError(status, code, "refused")
+    assert err.is_limit and err.limit_kind == kind and is_limit_error(err)
+
+
+def test_other_errors_are_not_limit_errors() -> None:
+    err = ApidlyAPIError(404, "not_found", "gone")
+    assert not is_limit_error(err) and err.limit_kind is None and "stop-and-ask" not in str(err)

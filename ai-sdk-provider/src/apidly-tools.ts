@@ -24,14 +24,59 @@ export interface ApidlyToolsSettings {
   requireApproval?: boolean;
 }
 
+/** Where limit and balance refusals are explained. */
+export const LIMIT_DOCS_URL = 'https://apidly.com/docs/agent-errors-and-retries#stop-and-ask-a-person';
+
+/** Codes of a launch refused by a limit or the balance. A person changes these outside the agent, so never retry. */
+export const LIMIT_ERROR_CODES = {
+  key_limit_reached: 'key',
+  member_limit_reached: 'member',
+  budget_reached: 'budget',
+  hard_limit_reached: 'spending',
+  insufficient_balance: 'balance',
+  owner_debt_elsewhere: 'balance',
+} as const;
+
+export type LimitKind = (typeof LIMIT_ERROR_CODES)[keyof typeof LIMIT_ERROR_CODES];
+
+const LIMIT_WHICH: Record<LimitKind, string> = {
+  key: "This key's monthly spending limit is used up.",
+  member: "The team member's monthly spending limit is used up.",
+  budget: "The organization's monthly budget is used up.",
+  spending: 'A spending limit that was set would be exceeded.',
+  balance: 'The balance does not cover this.',
+};
+
+function limitKindOf(code: string | undefined): LimitKind | null {
+  return code && Object.hasOwn(LIMIT_ERROR_CODES, code) ? LIMIT_ERROR_CODES[code as keyof typeof LIMIT_ERROR_CODES] : null;
+}
+
+/** True when `err` is an Apidly answer that refused a launch because of a limit or the balance. Stop and report; never retry. */
+export function isLimitError(err: unknown): boolean {
+  return err instanceof ApidlyApiError && err.isLimit;
+}
+
 export class ApidlyApiError extends Error {
+  /** Which limit was reached, or `null` for any other error. */
+  readonly limitKind: LimitKind | null;
   constructor(
     readonly status: number,
     readonly code: string | undefined,
     message: string,
   ) {
-    super(`Apidly API error ${status} (${code ?? 'unknown'}): ${message}`);
+    const kind = limitKindOf(code);
+    super(
+      `Apidly API error ${status} (${code ?? 'unknown'}): ${message}` +
+        (kind
+          ? ` ${LIMIT_WHICH[kind]} Do not retry: a person sets this limit outside the agent. Stop and ask a person to raise it or add credit. Docs: ${LIMIT_DOCS_URL}`
+          : ''),
+    );
     this.name = 'ApidlyApiError';
+    this.limitKind = kind;
+  }
+  /** True for a launch refused by a limit or the balance. Never retried. */
+  get isLimit(): boolean {
+    return this.limitKind !== null;
   }
 }
 
@@ -52,6 +97,83 @@ const serverId = z
   .string()
   .regex(/^[A-Za-z0-9_-]+$/, 'Invalid server id')
   .describe('The Apidly server id.');
+
+
+const usd = (micros: unknown): number => Number(micros) / 1_000_000;
+
+/** Limit, used and left in USD from micros. No limit set (null) is `limitUsd: null`; it is never a guess. */
+function room(limit: unknown, used: unknown): Record<string, unknown> {
+  const u = BigInt((used ?? 0) as string | number);
+  if (limit === null || limit === undefined) return { known: true, limitUsd: null, usedUsd: usd(u), leftUsd: null };
+  const l = BigInt(limit as string | number);
+  return { known: true, limitUsd: usd(l), usedUsd: usd(u), leftUsd: usd(l > u ? l - u : 0n), reached: u >= l };
+}
+
+function unknownWhy(e: unknown): string {
+  if (e instanceof ApidlyApiError && e.status === 403) return 'this key may not read it';
+  if (e instanceof ApidlyApiError && e.code === 'feature_unavailable') return 'switched off on the platform';
+  throw e;
+}
+
+type Request = ReturnType<typeof createApidlyClient>;
+
+/** One read of every spending limit in reach of this key. A part the key may not read is `known: false` with the reason, never "unlimited". */
+export async function readSpendStatus(request: Request): Promise<Record<string, unknown>> {
+  const me = await request('GET', '/me');
+  const k = me?.key ?? {};
+  if (k.kind === 'server') {
+    return {
+      key: { kind: 'server', prefix: k.prefix ?? null, server: me?.server ?? null },
+      note: 'A per-server token reads only its own server: it launches nothing, so no spending limit applies to it.',
+    };
+  }
+  const permissions = Array.isArray(k.permissions) ? k.permissions : [];
+  let keyLimit: Record<string, unknown> = {
+    known: false,
+    reason: "the API did not report this key's limit (spending limits may be off); the console shows it under API keys",
+  };
+  let memberLimit: Record<string, unknown> = {
+    known: false,
+    reason: "the API did not report the member's limit (spending limits may be off)",
+  };
+  if ('monthlyLimitMicros' in k) {
+    keyLimit = room(k.monthlyLimitMicros, k.monthToDateMicros);
+    if (me?.member) memberLimit = room(me.member.monthlyLimitMicros, me.member.monthToDateMicros);
+  }
+  let budget: Record<string, unknown>;
+  try {
+    const s = (await request('GET', '/budget/status'))?.status ?? {};
+    budget = {
+      ...room(s.budgetMicros, s.spentMicros),
+      month: s.month ?? null,
+      level: s.level ?? null,
+      percent: s.percent ?? null,
+      stopsServersAtBudget: Boolean(s.hardStop),
+    };
+  } catch (e) {
+    budget = { known: false, reason: unknownWhy(e) };
+  }
+  const b = me?.balance ?? {};
+  return {
+    key: {
+      id: k.id ?? null,
+      name: k.name ?? null,
+      prefix: k.prefix ?? null,
+      scope: k.scope ?? null,
+      permissions,
+      expiresAt: k.expiresAt ?? null,
+      monthlyLimit: keyLimit,
+    },
+    member: { monthlyLimit: memberLimit },
+    organization: {
+      balanceUsd: b.balanceMicros === undefined ? null : usd(b.balanceMicros),
+      monthToDateUsd: b.monthToDateMicros === undefined ? null : usd(b.monthToDateMicros),
+      runwayHours: b.runwayHours ?? null,
+      monthlyBudget: budget,
+    },
+    note: 'Limits are checked about every minute; once a limit is reached, new launches are refused. An agent cannot raise any of them.',
+  };
+}
 
 /** A small client for `/api/v1`, used by the tools. */
 export function createApidlyClient(settings: Pick<ApidlyToolsSettings, 'apiKey' | 'apiUrl' | 'fetch'> = {}) {
@@ -141,6 +263,12 @@ export function apidlyTools(settings: ApidlyToolsSettings = {}): Record<string, 
         "This month's Apidly spend against the monthly budget: level (ok, warn, critical, reached), percent used, hard stop. Check it before starting servers.",
       inputSchema: z.object({}),
       execute: async () => request('GET', '/budget/status'),
+    }),
+    spendStatus: tool({
+      description:
+        "Read the room left to spend before launching anything (read-only): this key's scope, its monthly spending limit and what it used this month, the same for the member the key acts as, the organization's monthly budget and spend, and the balance. Each limit comes with the amount left (null when no limit is set). A part the key may not read is reported as unknown with the reason, never as unlimited. Nothing here can be raised by an agent.",
+      inputSchema: z.object({}),
+      execute: async () => readSpendStatus(request),
     }),
   };
 
