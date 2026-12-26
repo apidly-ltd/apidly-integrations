@@ -9,6 +9,8 @@ LangChain integration for [Apidly](https://apidly.com), the AI developer platfor
 
 ```bash
 pip install -U langchain-apidly
+# until the PyPI release:
+pip install "git+https://github.com/apidly-ltd/apidly-integrations#subdirectory=langchain-apidly"
 export APIDLY_API_KEY="..."        # Apidly console > API keys
 ```
 
